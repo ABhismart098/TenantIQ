@@ -5,6 +5,8 @@ class RegisterUserDTO {
     this.phone = body.phone;
     this.password = body.password;
     this.role_id = body.role_id;
+    this.property_id = body.property_id || null;
+    this.request_reason = body.request_reason || null;
   }
 }
 

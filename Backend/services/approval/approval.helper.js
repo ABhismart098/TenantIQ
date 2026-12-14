@@ -1,51 +1,33 @@
-const { User } = require("../../models");
-const { ROLE, APPROVAL_RULES } = require("../../src/constants/approval.rules");
+const { Op } = require("sequelize");
+const { UserRoleAssignment, User, Role } = require("../../models");
 
-/**
- * Get role-based pending approvals
- */
-exports.getPendingApprovals = async (actingUser) => {
-  // 1️⃣ Only ACTIVE users can review
-  if (!actingUser.is_active) {
+exports.getPendingApprovals = async actingUser => {
+  if (!actingUser?.is_active || actingUser.status !== "ACTIVE") {
     throw new Error("Inactive users cannot view pending approvals");
   }
 
-  // 2️⃣ Determine which roles this user can approve
-  const approvableRoles = Object.entries(APPROVAL_RULES)
-    .filter(([_, approvers]) => approvers.includes(actingUser.role_id))
-    .map(([roleId]) => Number(roleId));
-
-  if (!approvableRoles.length) {
+  let allowedRoles = [];
+  if (actingUser.role_code === "ADMIN" && actingUser.scope_type === "GLOBAL") {
+    allowedRoles = ["TENANT", "PROPERTY_MANAGER", "OWNER"];
+  } else if (actingUser.role_code === "OWNER") {
+    allowedRoles = ["TENANT", "PROPERTY_MANAGER"];
+  } else if (actingUser.role_code === "PROPERTY_MANAGER") {
+    allowedRoles = ["TENANT"];
+  } else {
     return [];
   }
 
-  // 3️⃣ Strict rule:
-  // OWNER / ADMIN → ONLY ADMIN can approve
-  if (
-    approvableRoles.includes(ROLE.OWNER) &&
-    actingUser.role_id !== ROLE.ADMIN
-  ) {
-    throw new Error("Only admin can review owner or admin accounts");
+  const where = { status: "PENDING", property_id: { [Op.ne]: null } };
+  if (!(actingUser.role_code === "ADMIN" && actingUser.scope_type === "GLOBAL")) {
+    where.property_id = actingUser.property_id;
   }
 
-  // 4️⃣ Fetch pending users
-  const pendingUsers = await User.findAll({
-    where: {
-      status: "PENDING",
-      role_id: approvableRoles
-    },
-    attributes: [
-      "user_id",
-      "full_name",
-      "email",
-      "role_id",
-      "created_at"
+  return UserRoleAssignment.findAll({
+    where,
+    include: [
+      { model: User, as: "user", where: { status: "PENDING" }, attributes: ["user_id", "full_name", "email", "created_at"] },
+      { model: Role, as: "role", where: { role_code: { [Op.in]: allowedRoles } }, attributes: ["role_code", "role_name"] }
     ],
     order: [["created_at", "ASC"]]
   });
-
-  // 5️⃣ Prevent self-review
-  return pendingUsers.filter(
-    user => user.user_id !== actingUser.user_id
-  );
 };

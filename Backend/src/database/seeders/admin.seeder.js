@@ -5,7 +5,6 @@ const bcrypt = require("bcryptjs");
 module.exports = {
   async up(queryInterface) {
     const { ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME = "TenantIQ Admin" } = process.env;
-
     if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
       console.log("Skipping admin bootstrap: ADMIN_EMAIL and ADMIN_PASSWORD are not set.");
       return;
@@ -30,6 +29,18 @@ module.exports = {
           passwordHash
         }
       }
+    );
+
+    await queryInterface.sequelize.query(
+      `INSERT INTO user_role_assignments
+        (user_id, role_id, scope_type, property_id, status, created_at, updated_at)
+       SELECT user_id, 1, 'GLOBAL', NULL, 'ACTIVE', NOW(), NOW()
+       FROM users WHERE email = :email
+       AND NOT EXISTS (
+         SELECT 1 FROM user_role_assignments a
+         WHERE a.user_id = users.user_id AND a.role_id = 1 AND a.scope_type = 'GLOBAL'
+       );`,
+      { replacements: { email: ADMIN_EMAIL.toLowerCase() } }
     );
   },
 
