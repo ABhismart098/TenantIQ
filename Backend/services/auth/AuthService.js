@@ -2,12 +2,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const {
-  User,
-  Role,
-  PasswordResetToken,
-  UserRoleAssignment,
-  AuthSession,
-  sequelize
+  User, Role, PasswordResetToken, UserRoleAssignment, AuthSession, sequelize
 } = require("../../models");
 const notificationService = require("../../notification/notification.service");
 
@@ -21,22 +16,16 @@ exports.forgotPassword = async dto => {
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   await sequelize.transaction(async transaction => {
-    await PasswordResetToken.update(
-      { used: true },
-      { where: { user_id: user.user_id }, transaction }
-    );
+    await PasswordResetToken.update({ used: true }, {
+      where: { user_id: user.user_id }, transaction
+    });
     await PasswordResetToken.create({
-      user_id: user.user_id,
-      token_hash: tokenHash,
-      expires_at: expiresAt,
-      used: false
+      user_id: user.user_id, token_hash: tokenHash, expires_at: expiresAt, used: false
     }, { transaction });
   });
 
   await notificationService.sendEmail({
-    to: user.email,
-    subject: "Reset Password",
-    template: "reset-password",
+    to: user.email, subject: "Reset Password", template: "reset-password",
     user_id: user.user_id,
     data: { reset_link: `${process.env.FRONTEND_URL}/reset-password?token=${rawToken}` }
   });
@@ -52,50 +41,37 @@ exports.resetPassword = async dto => {
 
   const hashedPassword = await bcrypt.hash(dto.password, 10);
   await sequelize.transaction(async transaction => {
-    await User.update(
-      { password_hash: hashedPassword },
-      { where: { user_id: record.user_id }, transaction }
-    );
+    await User.update({ password_hash: hashedPassword }, {
+      where: { user_id: record.user_id }, transaction
+    });
     await record.update({ used: true }, { transaction });
-    await AuthSession.update(
-      { revoked_at: new Date() },
-      { where: { user_id: record.user_id, revoked_at: null }, transaction }
-    );
+    await AuthSession.update({ revoked_at: new Date() }, {
+      where: { user_id: record.user_id, revoked_at: null }, transaction
+    });
   });
 };
 
 exports.registerUser = async data => {
   const existingUser = await User.findOne({ where: { email: data.email } });
   if (existingUser) throw new Error("User already exists");
-
   const role = await Role.findByPk(data.role_id);
   if (!role || role.role_code === "ADMIN") throw new Error("Invalid or restricted role");
 
   const hashedPassword = await bcrypt.hash(data.password, 10);
-  const user = await sequelize.transaction(async transaction => {
-    const created = await User.create({
-      full_name: data.full_name,
-      email: data.email,
-      phone: data.phone,
-      password_hash: hashedPassword,
-      role_id: role.role_id, // temporary compatibility field; never used for authorization
-      is_active: false,
-      status: "PENDING"
+  return sequelize.transaction(async transaction => {
+    const user = await User.create({
+      full_name: data.full_name, email: data.email, phone: data.phone,
+      password_hash: hashedPassword, role_id: role.role_id,
+      is_active: false, status: "PENDING"
     }, { transaction });
 
     await UserRoleAssignment.create({
-      user_id: created.user_id,
-      role_id: role.role_id,
-      scope_type: "PROPERTY",
-      property_id: data.property_id || null,
-      status: "PENDING",
-      request_reason: data.request_reason || null
+      user_id: user.user_id, role_id: role.role_id,
+      scope_type: "PROPERTY", property_id: data.property_id || null,
+      status: "PENDING", request_reason: data.request_reason || null
     }, { transaction });
-
-    return created;
+    return user;
   });
-
-  return user;
 };
 
 exports.loginUser = async data => {
@@ -103,9 +79,7 @@ exports.loginUser = async data => {
   if (!user || !(await bcrypt.compare(data.password, user.password_hash))) {
     throw new Error("Invalid email or password");
   }
-  if (!user.is_active || user.status !== "ACTIVE") {
-    throw new Error("Account not approved");
-  }
+  if (!user.is_active || user.status !== "ACTIVE") throw new Error("Account not approved");
 
   const assignments = await UserRoleAssignment.findAll({
     where: { user_id: user.user_id, status: "ACTIVE" },
@@ -129,24 +103,29 @@ exports.loginUser = async data => {
 
   return {
     token,
-    user: {
-      user_id: user.user_id,
-      full_name: user.full_name,
-      email: user.email
-    },
+    user: { user_id: user.user_id, full_name: user.full_name, email: user.email },
     active_context: selected ? {
-      assignment_id: selected.assignment_id,
-      role_code: selected.role.role_code,
-      role_name: selected.role.role_name,
-      scope_type: selected.scope_type,
+      assignment_id: selected.assignment_id, role_code: selected.role.role_code,
+      role_name: selected.role.role_name, scope_type: selected.scope_type,
       property_id: selected.property_id
     } : null,
     available_contexts: assignments.map(item => ({
-      assignment_id: item.assignment_id,
-      role_code: item.role.role_code,
-      role_name: item.role.role_name,
-      scope_type: item.scope_type,
+      assignment_id: item.assignment_id, role_code: item.role.role_code,
+      role_name: item.role.role_name, scope_type: item.scope_type,
       property_id: item.property_id
     }))
   };
+};
+
+exports.listContexts = async userId => {
+  const assignments = await UserRoleAssignment.findAll({
+    where: { user_id: userId, status: "ACTIVE" },
+    include: [{ model: Role, as: "role", attributes: ["role_id", "role_name", "role_code"] }],
+    order: [["created_at", "ASC"]]
+  });
+  return assignments.map(item => ({
+    assignment_id: item.assignment_id, role_code: item.role.role_code,
+    role_name: item.role.role_name, scope_type: item.scope_type,
+    property_id: item.property_id
+  }));
 };

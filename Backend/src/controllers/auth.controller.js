@@ -1,5 +1,6 @@
 const authService = require("../../services/auth/AuthService");
 const contextSwitchService = require("../../services/rbac/ContextSwitchService");
+const { AuthSession } = require("../../models");
 const RegisterRequestDTO = require("../dto/auth/register.dto");
 const LoginRequestDTO = require("../dto/auth/login.dto");
 const UserResponseDTO = require("../dto/Common/user.response.dto");
@@ -49,22 +50,40 @@ exports.login = async (req, res) => {
 exports.switchContext = async (req, res) => {
   try {
     const { assignment_id } = req.body;
-    if (!assignment_id) {
-      return res.status(400).json({ success: false, message: "assignment_id is required" });
-    }
-
+    if (!assignment_id) return res.status(400).json({ success: false, message: "assignment_id is required" });
     const activeContext = await contextSwitchService.switchContext(
-      req.user.user_id,
-      req.user.session_id,
-      assignment_id
+      req.user.user_id, req.user.session_id, assignment_id
     );
-
-    return res.json({
-      success: true,
-      message: "Role context switched successfully",
-      data: { active_context: activeContext }
-    });
+    return res.json({ success: true, message: "Role context switched successfully", data: { active_context: activeContext } });
   } catch (error) {
     return res.status(403).json({ success: false, message: error.message });
   }
+};
+
+exports.me = async (req, res) => {
+  try {
+    const assignments = await authService.listContexts(req.user.user_id);
+    return res.json({
+      success: true,
+      data: {
+        user: {
+          user_id: req.user.user_id,
+          full_name: req.user.full_name,
+          email: req.user.email
+        },
+        active_context: req.context,
+        available_contexts: assignments
+      }
+    });
+  } catch (error) {
+    return res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+exports.logout = async (req, res) => {
+  await AuthSession.update(
+    { revoked_at: new Date() },
+    { where: { session_id: req.user.session_id, user_id: req.user.user_id, revoked_at: null } }
+  );
+  return res.json({ success: true, message: "Session logged out" });
 };
