@@ -1,5 +1,5 @@
 module.exports = (sequelize, DataTypes) => {
-  const Role = sequelize.define(
+  return sequelize.define(
     "Role",
     {
       role_id: {
@@ -9,6 +9,11 @@ module.exports = (sequelize, DataTypes) => {
       },
       role_name: {
         type: DataTypes.STRING,
+        allowNull: false,
+        unique: true
+      },
+      role_code: {
+        type: DataTypes.STRING(60),
         allowNull: false,
         unique: true
       }
@@ -21,6 +26,4 @@ module.exports = (sequelize, DataTypes) => {
       underscored: true
     }
   );
-
-  return Role;
 };
